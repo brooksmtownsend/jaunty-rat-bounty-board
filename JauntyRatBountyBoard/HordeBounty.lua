@@ -448,9 +448,9 @@ function handlers.PLAYER_LOGIN()
 
     if #myBounties > 0 then
         local _, done = BoardText()
-        Print(("Hunting as %s: %d bounties (%d claimed). /bounty for the board."):format(memberName, #myBounties, done))
+        Print(("Hunting as %s: %d bounties (%d claimed). Right-click the minimap button for the board."):format(memberName, #myBounties, done))
     else
-        Print("This character isn't linked to the bounty board. Type |cffffd100/bounty me <your board name>|r.")
+        Print("This character isn't linked to the bounty board yet. Right-click the minimap button and click your name.")
     end
 
     C_Timer.NewTicker(1, RetryDeferred)
@@ -499,22 +499,396 @@ for event in pairs(handlers) do
 end
 
 -- ---------------------------------------------------------------------------
--- Slash commands
+-- Actions (shared by the minimap button, board window and slash commands)
 -- ---------------------------------------------------------------------------
 
-local function PrintBoard()
+local RefreshBoard -- defined with the board window
+
+local function Warn(msg)
+    Print(msg)
+    if UIErrorsFrame then UIErrorsFrame:AddMessage(msg, 1, 0.82, 0) end
+end
+
+local function ManualClaim()
     if #myBounties == 0 then
-        Print("Not linked to a board entry. Type |cffffd100/bounty me <your board name>|r. Board names:")
-        local names = {}
-        for key in pairs(HordeBounty_List or {}) do names[#names + 1] = key end
-        table.sort(names)
-        DEFAULT_CHAT_FRAME:AddMessage("   " .. table.concat(names, ", "))
+        Warn("Link your character first: right-click the minimap button and click your name.")
         return
     end
-    local text, done = BoardText()
-    Print(("%s board for %s: %d/%d claimed"):format(HordeBounty_Week or "Bounty", memberName, done, #myBounties))
-    for line in text:gmatch("[^\n]+") do DEFAULT_CHAT_FRAME:AddMessage("   " .. line) end
+    if not (IsEnemyPlayer("target") and IsDead("target")) then
+        Warn("Target a dead enemy player to claim a bounty.")
+        return
+    end
+    local snap, secret = Snapshot("target")
+    if not snap then
+        Warn(secret and "Can't read your target in combat. Try again after combat." or "Couldn't read your target.")
+        return
+    end
+    local index = MatchBounty(snap)
+    if not index then
+        Warn(("%s %s isn't on your board."):format(snap.race, snap.class))
+        return
+    end
+    recentVictims[snap.name .. "-" .. (snap.realm or "")] = GetTime()
+    Claim(snap, index)
+    if RefreshBoard then RefreshBoard() end
 end
+
+local function PreviewCard()
+    local b = myBounties[1] or { race = "Night Elf", class = "Druid" }
+    local claim = {
+        index = 1, name = "Testvictim", race = Title(b.race or "Human"),
+        class = Title(b.class or "Warrior"), classFile = (b.class or "WARRIOR"):upper():gsub("%s", ""),
+        level = 60, guild = "Some Alliance Guild", hunter = HunterLabel(),
+        zone = GetRealZoneText and GetRealZoneText() or GetZoneText(), subzone = GetSubZoneText(),
+        when = date("%Y-%m-%d %H:%M"),
+    }
+    ShowCard(claim, true)
+end
+
+local function ShowLastCard()
+    if db.last then ShowCard(db.last) else Print("No bounty claimed yet this week.") end
+end
+
+local function LinkTo(name)
+    local key = FindEntry(name)
+    if not key then
+        Print("No board entry named '" .. tostring(name) .. "'.")
+        return
+    end
+    db.member = key
+    ResolveMember()
+    Print("Linked " .. myName .. " to " .. key .. ".")
+    if RefreshBoard then RefreshBoard() end
+end
+
+local function Unlink()
+    db.member = nil
+    ResolveMember()
+    Print(memberName and ("Unlinked. Matched by character name to " .. memberName .. ".") or "Unlinked.")
+    if RefreshBoard then RefreshBoard() end
+end
+
+local function SetLoose(on)
+    db.loose = on and true or false
+    Print("Loose mode " .. (db.loose and "|cff20ff20ON|r: any matching enemy you see die while you're in combat counts."
+        or "|cffff2020OFF|r: only your target/focus, or a kill confirmed by an honor kill."))
+end
+
+StaticPopupDialogs["JAUNTYRAT_BOUNTY_RESET"] = {
+    text = "Reset your bounty progress for this week?",
+    button1 = YES or "Yes",
+    button2 = NO or "No",
+    OnAccept = function()
+        db.kills, db.history, db.last = {}, {}, nil
+        Print("Your board progress has been reset.")
+        if RefreshBoard then RefreshBoard() end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+
+-- Class token for a class written loosely in Bounties.lua ("Druid" -> "DRUID").
+local function ClassFileFor(class)
+    local n = Norm(class)
+    if not n then return nil end
+    for token, name in pairs(LOCALIZED_CLASS_NAMES_MALE or {}) do
+        if Norm(token) == n or Norm(name) == n then return token end
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Board / options window
+-- ---------------------------------------------------------------------------
+
+local Board
+local ROW_H = 18
+
+local function SortedHunters()
+    local names = {}
+    for key in pairs(HordeBounty_List or {}) do names[#names + 1] = key end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    return names
+end
+
+local function BuildBoard()
+    local f = CreateFrame("Frame", "JauntyRatBountyBoardFrame", UIParent, "BackdropTemplate")
+    f:SetWidth(470)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetPoint("CENTER")
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 32,
+        insets = { left = 11, right = 12, top = 12, bottom = 11 },
+    })
+    f:Hide()
+    tinsert(UISpecialFrames, "JauntyRatBountyBoardFrame") -- Escape closes it
+
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", -6, -6)
+
+    local logo = f:CreateTexture(nil, "ARTWORK")
+    logo:SetTexture("Interface\\AddOns\\JauntyRatBountyBoard\\logo")
+    logo:SetSize(44, 44)
+    logo:SetPoint("TOPLEFT", 20, -18)
+
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -2)
+    f.title:SetText("Jaunty Rat Bounty Board")
+
+    f.week = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.week:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4)
+
+    f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.status:SetPoint("TOPLEFT", 24, -74)
+    f.status:SetPoint("TOPRIGHT", -24, -74)
+    f.status:SetJustifyH("LEFT")
+
+    local function Header(text, x, w, justify)
+        local s = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        s:SetPoint("TOPLEFT", x, -96)
+        s:SetWidth(w)
+        s:SetJustifyH(justify or "LEFT")
+        s:SetText(text)
+    end
+    Header("Hunter", 28, 190)
+    Header("Bounty", 222, 150)
+    Header("Your kills", 372, 70, "CENTER")
+
+    -- One row per bounty; a hunter with several bounties gets several rows.
+    f.rows = {}
+    local y = -112
+    for _, hunter in ipairs(SortedHunters()) do
+        for i, b in ipairs(HordeBounty_List[hunter]) do
+            local row = CreateFrame("Button", nil, f)
+            row:SetPoint("TOPLEFT", 20, y)
+            row:SetPoint("TOPRIGHT", -20, y)
+            row:SetHeight(ROW_H)
+            row.hunter, row.index, row.bounty = hunter, i, b
+
+            row.bg = row:CreateTexture(nil, "BACKGROUND")
+            row.bg:SetAllPoints()
+            row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+            row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            row.name:SetPoint("LEFT", 8, 0)
+            row.name:SetWidth(190)
+            row.name:SetJustifyH("LEFT")
+            row.name:SetText(i == 1 and hunter or "")
+
+            row.target = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            row.target:SetPoint("LEFT", 202, 0)
+            row.target:SetWidth(150)
+            row.target:SetJustifyH("LEFT")
+            local _, _, _, colorStr = ClassColor(ClassFileFor(b.class))
+            row.target:SetText("|c" .. colorStr .. BountyLabel(b) .. "|r")
+
+            row.kills = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            row.kills:SetPoint("LEFT", 352, 0)
+            row.kills:SetWidth(70)
+            row.kills:SetJustifyH("CENTER")
+
+            row:SetScript("OnClick", function(self)
+                if self.hunter ~= memberName then LinkTo(self.hunter) end
+            end)
+            row:SetScript("OnEnter", function(self)
+                if self.hunter == memberName then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine("Click to link " .. myName .. " to " .. self.hunter)
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+            f.rows[#f.rows + 1] = row
+            y = y - ROW_H
+        end
+    end
+
+    -- Options
+    y = y - 14
+    local function Check(label, yOff, onClick)
+        local cb = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+        cb:SetSize(24, 24)
+        cb:SetPoint("TOPLEFT", 22, yOff)
+        local text = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        text:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+        text:SetText(label)
+        cb:SetScript("OnClick", function(self) onClick(self:GetChecked() and true or false) end)
+        return cb
+    end
+    f.loose = Check("Count matching enemies I didn't have targeted", y, SetLoose)
+    y = y - 24
+    f.minimap = Check("Show minimap button", y, function(on)
+        db.hideMinimap = not on
+        if JauntyRatBountyMinimapButton then JauntyRatBountyMinimapButton:SetShown(on) end
+        if not on then Print("Minimap button hidden. Type /bounty to open the board.") end
+    end)
+    y = y - 34
+
+    local function Btn(label, w, onClick)
+        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        b:SetSize(w, 22)
+        b:SetText(label)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    f.bPreview = Btn("Preview card", 100, PreviewCard)
+    f.bPreview:SetPoint("TOPLEFT", 22, y)
+    f.bLast = Btn("Last card", 84, ShowLastCard)
+    f.bLast:SetPoint("LEFT", f.bPreview, "RIGHT", 6, 0)
+    f.bUnlink = Btn("Unlink", 70, Unlink)
+    f.bUnlink:SetPoint("LEFT", f.bLast, "RIGHT", 6, 0)
+    f.bReset = Btn("Reset progress", 116, function() StaticPopup_Show("JAUNTYRAT_BOUNTY_RESET") end)
+    f.bReset:SetPoint("LEFT", f.bUnlink, "RIGHT", 6, 0)
+
+    f:SetHeight(-y + 22 + 22)
+    f:SetScript("OnShow", function() RefreshBoard() end)
+    Board = f
+end
+
+RefreshBoard = function()
+    if not Board or not Board:IsShown() then return end
+    local f = Board
+    f.week:SetText(HordeBounty_Week and ("Week of " .. HordeBounty_Week) or "")
+
+    if memberName then
+        local _, done = BoardText()
+        f.status:SetText(("Hunting as |cffffd100%s|r: %d/%d claimed"):format(memberName, done, #myBounties))
+    else
+        f.status:SetText("|cffff8040" .. myName .. " isn't linked yet. Click your name below.|r")
+    end
+
+    for n, row in ipairs(f.rows) do
+        local mine = row.hunter == memberName
+        if mine then
+            row.bg:SetColorTexture(0.77, 0.12, 0.23, 0.35)
+            local k = db.kills[row.index] or 0
+            row.kills:SetText((k > 0 and CHECK or CROSS) .. " " .. k)
+        else
+            row.bg:SetColorTexture(1, 1, 1, (n % 2 == 0) and 0.04 or 0)
+            row.kills:SetText("|cff666666-|r")
+        end
+    end
+
+    f.loose:SetChecked(db.loose and true or false)
+    f.minimap:SetChecked(not db.hideMinimap)
+    f.bUnlink:SetEnabled(db.member ~= nil)
+    f.bLast:SetEnabled(db.last ~= nil)
+end
+
+local function ToggleBoard()
+    if not Board then BuildBoard() end
+    if Board:IsShown() then Board:Hide() else Board:Show() end
+end
+
+-- ---------------------------------------------------------------------------
+-- Minimap button: left-click claims, right-click opens the board, drag moves.
+-- ---------------------------------------------------------------------------
+
+local function CreateMinimapButton()
+    if JauntyRatBountyMinimapButton or not Minimap then return end
+    local b = CreateFrame("Button", "JauntyRatBountyMinimapButton", Minimap)
+    b:SetSize(31, 31)
+    b:SetFrameStrata("MEDIUM")
+    b:SetFrameLevel(8)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    bg:SetSize(20, 20)
+    bg:SetPoint("TOPLEFT", 7, -5)
+
+    local icon = b:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\AddOns\\JauntyRatBountyBoard\\logo")
+    icon:SetSize(20, 20)
+    icon:SetPoint("TOPLEFT", 7, -5)
+    if icon.SetMask then pcall(icon.SetMask, icon, "Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+
+    local border = b:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT")
+
+    local function UpdatePosition()
+        local a = math.rad(db.minimapAngle or 215)
+        local r = (Minimap:GetWidth() / 2) + 10
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+    end
+
+    local dragEnded = 0
+    b:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local cx, cy = GetCursorPosition()
+            local s = Minimap:GetEffectiveScale()
+            db.minimapAngle = math.deg(math.atan2(cy / s - my, cx / s - mx))
+            UpdatePosition()
+        end)
+    end)
+    b:SetScript("OnDragStop", function(self)
+        self:SetScript("OnUpdate", nil)
+        dragEnded = GetTime()
+    end)
+
+    b:SetScript("OnClick", function(_, button)
+        if GetTime() - dragEnded < 0.2 then return end
+        if button == "RightButton" then ToggleBoard() else ManualClaim() end
+    end)
+
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Jaunty Rat Bounty Board")
+        if HordeBounty_Week then GameTooltip:AddLine(HordeBounty_Week, 1, 1, 1) end
+        if memberName then
+            local _, done = BoardText()
+            GameTooltip:AddLine(("Hunting as %s: %d/%d claimed"):format(memberName, done, #myBounties), 0.8, 0.8, 0.8)
+            for _, bounty in ipairs(myBounties) do
+                GameTooltip:AddLine("   " .. BountyLabel(bounty), 0.8, 0.8, 0.8)
+            end
+        else
+            GameTooltip:AddLine("Not linked yet. Right-click to pick your name.", 1, 0.5, 0.25)
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("|cffffffffLeft-click|r  claim your dead target")
+        GameTooltip:AddLine("|cffffffffRight-click|r  board & options")
+        GameTooltip:AddLine("|cffffffffDrag|r  move this button")
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    UpdatePosition()
+    b:SetShown(not db.hideMinimap)
+end
+
+-- Retail-style addon compartment (the menu under the minimap), if this client has one.
+function JauntyRatBounty_OnCompartmentClick(_, button)
+    if button == "RightButton" then ToggleBoard() else ManualClaim() end
+end
+
+local baseLogin = handlers.PLAYER_LOGIN
+handlers.PLAYER_LOGIN = function(...)
+    baseLogin(...)
+    CreateMinimapButton()
+end
+
+-- Refresh the open board after a claim.
+local baseClaim = Claim
+Claim = function(...)
+    baseClaim(...)
+    RefreshBoard()
+end
+
+-- ---------------------------------------------------------------------------
+-- Slash commands (everything is also on the minimap button)
+-- ---------------------------------------------------------------------------
 
 SLASH_HORDEBOUNTY1 = "/bounty"
 SLASH_HORDEBOUNTY2 = "/hb"
@@ -522,75 +896,29 @@ SlashCmdList.HORDEBOUNTY = function(raw)
     raw = (raw or ""):match("^%s*(.-)%s*$")
     local msg = raw:lower()
 
-    if msg == "" or msg == "board" or msg == "list" then
-        PrintBoard()
-
-    elseif msg:match("^me%s") or msg == "me" then
-        local name = raw:match("^%S+%s+(.+)$")
-        if not name then
-            Print("Usage: /bounty me <your board name>")
-            PrintBoard()
-            return
-        end
-        local key = FindEntry(name)
-        if not key then
-            Print("No board entry named '" .. name .. "'.")
-            return
-        end
-        db.member = key
-        ResolveMember()
-        Print("Linked " .. myName .. " to " .. key .. ".")
-        PrintBoard()
-
+    if msg == "" or msg == "board" or msg == "options" then
+        ToggleBoard()
+    elseif msg:match("^me%s") then
+        LinkTo(raw:match("^%S+%s+(.+)$"))
     elseif msg == "test" then
-        local b = myBounties[1] or { race = "Night Elf", class = "Druid" }
-        local claim = {
-            index = 1, name = "Testvictim", race = Title(b.race or "Human"),
-            class = Title(b.class or "Warrior"), classFile = (b.class or "WARRIOR"):upper():gsub("%s", ""),
-            level = 60, guild = "Some Alliance Guild", hunter = HunterLabel(),
-            zone = GetRealZoneText and GetRealZoneText() or GetZoneText(), subzone = GetSubZoneText(),
-            when = date("%Y-%m-%d %H:%M"),
-        }
-        ShowCard(claim, true)
-
+        PreviewCard()
     elseif msg == "last" then
-        if db.last then ShowCard(db.last) else Print("No bounty claimed yet.") end
-
+        ShowLastCard()
     elseif msg == "claim" then
-        -- Manual fallback: target the dead enemy player and type /bounty claim.
-        if not (IsEnemyPlayer("target") and IsDead("target")) then
-            Print("Target a dead enemy player first.")
-            return
-        end
-        local snap, secret = Snapshot("target")
-        if not snap then
-            Print(secret and "Can't read your target in combat. Try again after combat." or "Couldn't read your target.")
-            return
-        end
-        local index = MatchBounty(snap)
-        if not index then
-            Print(("%s %s isn't on your board."):format(snap.race, snap.class))
-            return
-        end
-        recentVictims[snap.name .. "-" .. (snap.realm or "")] = GetTime()
-        Claim(snap, index)
-
+        ManualClaim()
     elseif msg == "loose" then
-        db.loose = not db.loose
-        Print("Loose mode " .. (db.loose and "|cff20ff20ON|r: any matching enemy you see die while you're in combat counts."
-            or "|cffff2020OFF|r: only your target/focus, or a kill confirmed by an honor-kill update."))
-
+        SetLoose(not db.loose)
+        RefreshBoard()
+    elseif msg == "minimap" then
+        db.hideMinimap = not db.hideMinimap
+        if JauntyRatBountyMinimapButton then JauntyRatBountyMinimapButton:SetShown(not db.hideMinimap) end
+        RefreshBoard()
     elseif msg == "reset" then
-        db.kills, db.history, db.last = {}, {}, nil
-        Print("Your board progress has been reset.")
-
+        StaticPopup_Show("JAUNTYRAT_BOUNTY_RESET")
     else
-        Print("/bounty  - show your board")
-        Print("/bounty me <board name>  - link this character to your board entry")
-        Print("/bounty test  - preview the popup card")
-        Print("/bounty last  - show your last claim card again")
+        Print("/bounty  - open the board & options")
         Print("/bounty claim  - claim a dead enemy player you're targeting")
-        Print("/bounty loose  - toggle counting enemies you didn't target")
-        Print("/bounty reset  - clear your progress")
+        Print("/bounty me <board name>  - link this character to a board entry")
+        Print("/bounty test | last | loose | minimap | reset")
     end
 end

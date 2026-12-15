@@ -2,8 +2,9 @@
 ## Title: Jaunty Rat Bounty Board
 ## Notes: Pops a screenshot-ready card when you kill an enemy player matching your race/class bounty.
 ## Author: Jaunty Rat
-## Version: 1.2.0
+## Version: 1.3.0
 ## IconTexture: Interface\AddOns\JauntyRatBountyBoard\logo
+## AddonCompartmentFunc: JauntyRatBounty_OnCompartmentClick
 ## SavedVariablesPerCharacter: HordeBountyDB
 
 Bounties.lua

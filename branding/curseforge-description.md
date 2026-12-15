@@ -17,17 +17,15 @@ Each week every hunter on the board is assigned a race/class combination, like a
 
 The **Screenshot** button hides itself and saves a clean shot to your Screenshots folder.
 
-### Commands
+### Minimap button
 
-| Command | What it does |
-| --- | --- |
-| `/bounty` | Show your board in chat |
-| `/bounty test` | Preview the card |
-| `/bounty last` | Show your last claim card again |
-| `/bounty claim` | Claim a dead enemy player you're targeting, if the card didn't pop |
-| `/bounty me <name>` | Link an alt to your name on the board |
-| `/bounty loose` | Also count matching enemies you didn't have targeted |
-| `/bounty reset` | Clear your progress |
+There are no commands to remember: everything lives on the rat button on your minimap.
+
+- **Left-click**: claim the dead enemy player you're targeting, if the card didn't pop on its own
+- **Right-click**: open the board and options, where you can see the whole week's board and your kills, click your name to link your character, preview the card, show your last card, and toggle options
+- **Drag**: move the button around the minimap
+
+Slash commands are still there if you want them: `/bounty` opens the board, `/bounty claim` claims, and `/bounty help` lists the rest.
 
 ### How kills are detected
 
@@ -36,7 +34,7 @@ The game no longer lets addons read the combat log, so the addon can't see who l
 - If they were your target or focus, it counts.
 - If you only saw them on a nameplate, it counts when you also get an honorable kill.
 
-If a kill doesn't register, target the corpse and type `/bounty claim`.
+If a kill doesn't register, target the corpse and left-click the minimap button.
 
 ### For officers
 

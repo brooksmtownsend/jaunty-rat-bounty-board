@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#8f1d1d"/>
+      <stop offset="1" stop-color="#3a0808"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe08a"/>
+      <stop offset="0.5" stop-color="#d9a420"/>
+      <stop offset="1" stop-color="#8a5a0b"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3dfb0"/>
+      <stop offset="1" stop-color="#d2b27a"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8d8a85"/>
+      <stop offset="1" stop-color="#5c5955"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Badge -->
+  <rect x="8" y="8" width="496" height="496" rx="64" fill="url(#bg)" stroke="url(#gold)" stroke-width="14"/>
+  <rect x="30" y="30" width="452" height="452" rx="48" fill="none" stroke="#d9a420" stroke-opacity="0.35" stroke-width="3"/>
+
+  <!-- Wanted poster -->
+  <g transform="rotate(-3 256 250)">
+    <path d="M118 74 L394 70 L402 402 L112 408 Z" fill="url(#paper)" stroke="#6b4a1e" stroke-width="5"/>
+    <path d="M118 74 L136 92 L124 112 L118 74 Z" fill="#b8955a" opacity="0.6"/>
+    <circle cx="256" cy="88" r="9" fill="#7a2a12" stroke="#3a1206" stroke-width="3"/>
+  </g>
+
+  <!-- Rat -->
+  <g stroke="#2a1d14" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- ears -->
+    <circle cx="178" cy="178" r="46" fill="url(#fur)"/>
+    <circle cx="178" cy="178" r="27" fill="#e8a3a3" stroke-width="3"/>
+    <circle cx="334" cy="178" r="46" fill="url(#fur)"/>
+    <circle cx="334" cy="178" r="27" fill="#e8a3a3" stroke-width="3"/>
+    <!-- head + snout -->
+    <path d="M168 230 C168 170 344 170 344 230 C344 268 300 300 268 336 C262 344 250 344 244 336 C212 300 168 268 168 230 Z" fill="url(#fur)"/>
+    <!-- cheek fluff -->
+    <path d="M176 250 L160 262 L182 264 Z" fill="#6f6c67" stroke-width="3"/>
+    <path d="M336 250 L352 262 L330 264 Z" fill="#6f6c67" stroke-width="3"/>
+    <!-- nose -->
+    <ellipse cx="256" cy="334" rx="15" ry="11" fill="#e07a8a"/>
+    <!-- eyes -->
+    <ellipse cx="220" cy="246" rx="11" ry="14" fill="#160e08" stroke="none"/>
+    <circle cx="224" cy="241" r="4" fill="#ffffff" stroke="none"/>
+    <!-- eye patch on the right eye (roguish) -->
+    <path d="M168 214 L344 268" stroke="#1a1008" stroke-width="5"/>
+    <ellipse cx="294" cy="248" rx="21" ry="18" fill="#1a1008"/>
+    <!-- smirk -->
+    <path d="M238 352 Q256 362 276 350" fill="none" stroke-width="4"/>
+    <!-- whiskers -->
+    <g stroke="#2a1d14" stroke-width="3">
+      <path d="M232 322 L170 306"/><path d="M232 330 L166 332"/><path d="M234 338 L174 356"/>
+      <path d="M280 322 L342 306"/><path d="M280 330 L346 332"/><path d="M278 338 L338 356"/>
+    </g>
+    <!-- buck teeth -->
+    <rect x="247" y="344" width="9" height="13" rx="2" fill="#fffbe8" stroke-width="2.5"/>
+    <rect x="256" y="344" width="9" height="13" rx="2" fill="#fffbe8" stroke-width="2.5"/>
+  </g>
+
+  <!-- Jaunty hat with feather -->
+  <g stroke="#2a1d14" stroke-width="5" stroke-linejoin="round" transform="rotate(-14 256 160)">
+    <path d="M300 140 C330 90 380 80 405 62 C392 100 352 124 318 150 Z" fill="#f4f1e6"/>
+    <path d="M318 146 C350 116 385 90 405 62" fill="none" stroke-width="3"/>
+    <path d="M166 176 C180 120 230 96 268 98 C310 100 336 126 342 176 Z" fill="#2c4a2a"/>
+    <path d="M150 180 C200 160 310 160 362 180 C320 196 196 196 150 180 Z" fill="#1f361e"/>
+    <rect x="170" y="158" width="168" height="16" rx="4" fill="#8f1d1d"/>
+    <rect x="240" y="154" width="24" height="24" rx="3" fill="url(#gold)"/>
+  </g>
+
+  <!-- Banner -->
+  <g stroke="#2a1a0a" stroke-width="5" stroke-linejoin="round">
+    <path d="M44 392 L92 380 L92 448 L44 460 L64 426 Z" fill="#6e1010"/>
+    <path d="M468 392 L420 380 L420 448 L468 460 L448 426 Z" fill="#6e1010"/>
+    <path d="M84 374 Q256 350 428 374 L428 446 Q256 422 84 446 Z" fill="#a51f1f"/>
+  </g>
+  <text x="256" y="428" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="bold" font-size="58" letter-spacing="6" fill="url(#gold)" stroke="#2a1a0a" stroke-width="2.5">BOUNTY</text>
+</svg>
